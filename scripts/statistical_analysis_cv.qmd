@@ -83,7 +83,7 @@ ci <- function(x, digits = 2) paste0(round(median(x), digits), " [95% UI: ",
 
 - Test whether the vocalizations of the focal bellbird are classified more often as the sympatric species it could have imitated than as their allopatric relatives, and more often than the vocalizations of other bellbirds
 - Test whether the classifications of the focal bellbird changed over time
-- Test whether the imitations and the own song became more similar to real vocalizations of the species and more consistent over time
+- Test whether the imitations became more similar to real vocalizations of the model species and more consistent over time
 - Identify the dialects of the focal bellbird's own song and test whether their use and quality changed over time
 
 Classifications come from the cross-validated BirdNET classifiers of the [model fitting](birdnet_model_fitting.qmd) report. The fits are saved in `data/processed/cv_fits/`.
@@ -460,14 +460,14 @@ ggplot(dat[dat$prop > 0, ], aes(date, prop, fill = pred_common_name, color = pre
 
 :::
 
-# Quality of imitations and consistency of own song through time
+# Quality of imitations through time
 
-Did the imitations get closer to their models over time, did the focal bellbird's own song get closer to that of other bellbirds, and did both become more consistent? Each focal bellbird clip assigned to Keel-billed Toucan, Collared Aracari or Three-wattled Bellbird by the sympatric-only classifier is described by two measures, both computed from the generic BirdNET embeddings (not the custom classifiers):
+Did the imitations get closer to their models over time, and did they become more consistent? Each focal bellbird clip assigned to Keel-billed Toucan or Collared Aracari by the sympatric-only classifier is described by two measures, both computed from the generic BirdNET embeddings (not the custom classifiers). The own song (clips assigned to Three-wattled Bellbird) is analysed by dialect in [Dialects of the focal bellbird](#dialects-of-the-focal-bellbird), because the bird used more than one dialect and pooling them would mix different targets; it is kept here only in the recording-quality checks and to compute the neighbour similarities used there:
 
 - **Acoustic similarity**: neighbour similarity, the mean cosine similarity to the 5 most similar reference clips of the assigned species. Similarity to the nearest real vocalizations, rather than to a species centroid, does not penalize a good copy of one variant of an acoustically variable species
 - **Consistency**: the mean cosine similarity to each of the other clips of the same type recorded on the same day
 
-Only clips assigned to a species are used, so the measures describe how good the imitations (or own songs) were, not how many there were (see [Mimicry through time](#mimicry-through-time)). Recording conditions changed through the season, so both measures were modelled with long-window signal-to-noise ratio (SNR) and recording equipment as covariates.
+Only clips assigned to a species are used, so the measures describe how good the imitations were, not how many there were (see [Mimicry through time](#mimicry-through-time)). Recording conditions changed through the season, so both measures were modelled with long-window signal-to-noise ratio (SNR) and recording equipment as covariates.
 
 ```{r quality data}
 read_emb <- function(f) {
@@ -549,12 +549,14 @@ q$noise_aracari_vs_toucan <- q$noise_Pteroglossus.torquatus - q$noise_Ramphastos
 # clips used in the models: long-window SNR available, and not recorded with the Nikon P900
 # (too few clips to estimate its effect)
 q_m <- q[!is.na(q$snr_long) & q$equipment != "Nikon P900", ]
+# heterospecific-like clips only: the vocal-quality models of the imitations (the own song is analysed by dialect)
+imit_types <- c("Keel-billed Toucan", "Collared Aracari")
 
 kable(as.data.frame.matrix(table(q_m$equipment, format(q_m$date, "%b"))[, c("Apr", "Jul", "Aug", "Sep", "Oct", "Nov")]),
-      caption = "Clips used in the models by equipment and month")
+      caption = "Focal clips of the three types by equipment and month (the vocal-quality models use the toucan-like and aracari-like ones)")
 ```
 
-`r sum(q$equipment == "Nikon P900")` clips recorded with the Nikon P900 and `r sum(is.na(q$snr_long))` clips without enough noise frames for the long-window SNR were left out, leaving `r nrow(q_m)` clips.
+`r sum(q$equipment == "Nikon P900")` clips recorded with the Nikon P900 and `r sum(is.na(q$snr_long))` clips without enough noise frames for the long-window SNR were left out, leaving `r nrow(q_m)` clips, of which `r sum(q_m$species %in% imit_types)` toucan-like or aracari-like.
 
 ```{r snr plot}
 #| fig-width: 9
@@ -583,13 +585,17 @@ mod8 <- list(
     noise_bt = fit_q(scale(noise_bellbird_vs_toucan) ~ scale(julian_day) + (1 | day/recording), q_l, "noise_bellbird_vs_toucan_band_through_time"),
     noise_at = fit_q(scale(noise_aracari_vs_toucan) ~ scale(julian_day) + (1 | day/recording), q_l, "noise_aracari_vs_toucan_band_through_time"))
 
-species_slopes <- function(fit, measure) {
+# slope of each vocalization type: reference level plus its interaction with date
+type_slope_draws <- function(fit) {
     post <- as_draws_df(fit)
-    base <- post$b_scalejulian_day
-    s <- cbind(base,
-               base + post[["b_speciesCollaredAracari:scalejulian_day"]],
-               base + post[["b_speciesThreeMwattledBellbird:scalejulian_day"]])
-    colnames(s) <- levels(q$species)
+    lv <- levels(fit$data$species)
+    s <- sapply(lv, function(sp) post$b_scalejulian_day +
+        if (sp == lv[1]) 0 else post[[paste0("b_species", gsub(" ", "", gsub("-", "M", sp)), ":scalejulian_day")]])
+    colnames(s) <- lv
+    s
+}
+species_slopes <- function(fit, measure) {
+    s <- type_slope_draws(fit)
     data.frame(Measure = measure, Species = colnames(s), Slope = colMeans(s),
                `2.5%` = apply(s, 2, quantile, 0.025), `97.5%` = apply(s, 2, quantile, 0.975),
                check.names = FALSE, row.names = NULL)
@@ -645,8 +651,9 @@ for (sp in quality_spp) {
 ref_knn <- do.call(rbind, ref_knn)
 ref_knn$species <- factor(ref_knn$species, levels = levels(q$species))
 q_m$knn <- q$knn[match(q_m$clip, q$clip)]
+q_h <- droplevels(q_m[q_m$species %in% imit_types, ])
 
-kable(data.frame(Species = levels(q_m$species), Clips = as.numeric(table(q_m$species)),
+kable(data.frame(Species = levels(q_m$species), `Clips in the models` = ifelse(levels(q_m$species) %in% imit_types, as.numeric(table(q_m$species)), NA),
                  Days = tapply(q_m$day, q_m$species, function(x) length(unique(x))),
                  `Focal: neighbour similarity` = tapply(q$knn, q$species, mean),
                  `Reference: neighbour similarity` = tapply(ref_knn$knn, ref_knn$species, mean),
@@ -654,10 +661,10 @@ kable(data.frame(Species = levels(q_m$species), Clips = as.numeric(table(q_m$spe
                  check.names = FALSE), digits = 3, row.names = FALSE)
 ```
 
-Gaussian model of the standardized neighbour similarity with vocalization type, date (Julian day), their interaction, long-window SNR and equipment, and random intercepts of recording day and of recording within day (date varies only between days, so the day is the unit of replication for the temporal trend):
+The Three-wattled Bellbird row is shown for reference only; the models below use the toucan-like and aracari-like clips. Gaussian model of the standardized neighbour similarity with vocalization type, date (Julian day), their interaction, long-window SNR and equipment, and random intercepts of recording day and of recording within day (date varies only between days, so the day is the unit of replication for the temporal trend):
 
 ```{r similarity model}
-mod_sim <- fit_q(scale(knn) ~ species * scale(julian_day) + scale(snr_long) + equipment + (1 | day/recording), q_m,
+mod_sim <- fit_q(scale(knn) ~ species * scale(julian_day) + scale(snr_long) + equipment + (1 | day/recording), q_h,
                  "imitation_knn_snrlong_equipment_through_time")
 ```
 
@@ -677,10 +684,10 @@ custom_ppc(mod_sim)
 
 ## Consistency
 
-During vocal learning, copies typically become both more similar to the target and more consistent. Consistency is the variability within a time window (the recording day): for each clip, the mean cosine similarity of its embedding to each of the other clips of the same type recorded on the same day (day × type combinations with at least 5 clips). Higher values mean more consistent. Unlike the similarity to a centroid of the day's clips, the expected value of this mean pairwise similarity does not depend on the number of clips of the day (only its precision does), which matters because the number of own-song clips per day increased through the season. The model has the same structure as that of acoustic similarity. Three checks: the (log) number of clips of the day × type as a covariate; the residual SD modelled as a function of the (log) number of clips (the mean pairwise similarity of a clip in a large group is less noisy, so these clips get more weight, with the amount estimated from the data rather than fixed through weights); and a rarefied version in which each day × type combination is repeatedly subsampled to 5 clips (`r 100` draws) and its mean pairwise similarity averaged across draws, modelled at the level of the combination.
+During vocal learning, copies typically become both more similar to the target and more consistent. Consistency is the variability within a time window (the recording day): for each clip, the mean cosine similarity of its embedding to each of the other clips of the same type recorded on the same day (day × type combinations with at least 5 clips). Higher values mean more consistent. Unlike the similarity to a centroid of the day's clips, the expected value of this mean pairwise similarity does not depend on the number of clips of the day (only its precision does). The model has the same structure as that of acoustic similarity. Three checks: the (log) number of clips of the day × type as a covariate; the residual SD modelled as a function of the (log) number of clips (the mean pairwise similarity of a clip in a large group is less noisy, so these clips get more weight, with the amount estimated from the data rather than fixed through weights); and a rarefied version in which each day × type combination is repeatedly subsampled to 5 clips (`r 100` draws) and its mean pairwise similarity averaged across draws, modelled at the level of the combination.
 
 ```{r consistency}
-qc <- q_m
+qc <- q_h
 qc$day_type <- paste(qc$day, qc$species)
 grp_n <- table(qc$day_type)
 qc <- qc[qc$day_type %in% names(grp_n)[grp_n >= 5], ]
@@ -755,7 +762,7 @@ slope_diff <- function(fit, measure) {
     post <- as_draws_df(fit)
     sl <- slq[slq$Measure == measure, ]
     clear <- setNames(sl[["2.5%"]] > 0 | sl[["97.5%"]] < 0, sl$Species)
-    cmp <- c(`Bellbird minus toucan` = "Three-wattled Bellbird", `Aracari minus toucan` = "Collared Aracari")
+    cmp <- c(`Aracari minus toucan` = "Collared Aracari")
     cmp <- cmp[clear[cmp] | clear[["Keel-billed Toucan"]]]
     if (!length(cmp)) return(NULL)
     d <- sapply(cmp, function(sp) post[[paste0("b_species", gsub(" ", "", gsub("-", "M", sp)), ":scalejulian_day")]])
@@ -788,7 +795,7 @@ kable(sigma_n(mod_cons_s, "Consistency by type"), digits = 3, row.names = FALSE,
 ```
 
 ```{r quality plot}
-#| fig-width: 10
+#| fig-width: 7
 #| fig-height: 6
 
 # population-level fits at average long-window SNR, averaged over equipment (weighted by number of clips)
@@ -804,9 +811,9 @@ quality_curves <- function(fit, d, y, measure) {
     data.frame(g, date = as.Date(g$julian_day - 1, origin = "2020-01-01"), measure = measure, value = colMeans(ep),
                low = apply(ep, 2, quantile, 0.025), high = apply(ep, 2, quantile, 0.975))
 }
-fits <- rbind(quality_curves(mod_sim, q_m, "knn", "Acoustic similarity"), quality_curves(mod_cons, qc, "consistency", "Consistency"))
-fits$species <- factor(fits$species, levels = levels(q$species))
-ql <- rbind(data.frame(q_m[, c("date", "species")], measure = "Acoustic similarity", value = q_m$knn),
+fits <- rbind(quality_curves(mod_sim, q_h, "knn", "Acoustic similarity"), quality_curves(mod_cons, qc, "consistency", "Consistency"))
+fits$species <- factor(fits$species, levels = levels(q_h$species))
+ql <- rbind(data.frame(q_h[, c("date", "species")], measure = "Acoustic similarity", value = q_h$knn),
             data.frame(qc[, c("date", "species")], measure = "Consistency", value = qc$consistency))
 
 ggplot(ql, aes(date, value, color = species, fill = species)) +
@@ -845,15 +852,12 @@ fd_ <- function(meas, cmp) {
 fds <- function(fit) with(day_slope(fit, ""), ui(Slope, `2.5%`, `97.5%`))
 for (m in c("Acoustic similarity", "Consistency"))
     cat("- ", m, " through time (slope, SD per SD of date; long-window SNR and equipment as covariates): Keel-billed Toucan ", fq_(m, "Keel-billed Toucan"),
-        ", Collared Aracari ", fq_(m, "Collared Aracari"), ", Three-wattled Bellbird ", fq_(m, "Three-wattled Bellbird"),
+        ", Collared Aracari ", fq_(m, "Collared Aracari"),
         if (any(sdq$Measure == m)) paste0("; ", paste(sapply(sdq$Comparison[sdq$Measure == m], function(cmp) paste(tolower(cmp), fd_(m, cmp))), collapse = ", ")),
         "\n", sep = "")
 cat("- Noise in the bellbird band relative to the toucan band through time: ", fds(mod8$noise_bt),
     "; aracari band relative to the toucan band: ", fds(mod8$noise_at), "\n", sep = "")
-cat("- Consistency slopes of the own song in the sample-size checks: ",
-    paste(sprintf("%s %s [%s–%s]", tolower(cons_chk$Version[cons_chk$Species == "Three-wattled Bellbird"]),
-                  f2(cons_chk$Slope[cons_chk$Species == "Three-wattled Bellbird"]), f2(cons_chk[["2.5%"]][cons_chk$Species == "Three-wattled Bellbird"]),
-                  f2(cons_chk[["97.5%"]][cons_chk$Species == "Three-wattled Bellbird"])), collapse = "; "), "\n", sep = "")
+cat("- The own song is analysed by dialect (next section), not here\n")
 ```
 
 :::
@@ -1165,12 +1169,7 @@ The approximate minimum detectable slope is the slope that would be detected (95
 
 ```{r precision of slopes}
 rope <- 0.1
-type_draws <- function(fit) {
-    post <- as_draws_df(fit)
-    base <- post$b_scalejulian_day
-    cbind(`Keel-billed Toucan` = base, `Collared Aracari` = base + post[["b_speciesCollaredAracari:scalejulian_day"]],
-          `Three-wattled Bellbird` = base + post[["b_speciesThreeMwattledBellbird:scalejulian_day"]])
-}
+type_draws <- type_slope_draws
 dialect_draws <- function(fit) {
     post <- as_draws_df(fit)
     cbind(Nicaragua = post$b_scalejulian_day, Talamanca = post$b_scalejulian_day + post[["b_dialectTalamanca:scalejulian_day"]])
@@ -1181,18 +1180,21 @@ precision_rows <- function(draws, measure, data) {
         x <- draws[, g]; lo <- quantile(x, 0.025); hi <- quantile(x, 0.975)
         data.frame(Measure = measure, Group = g, Slope = mean(x), `2.5%` = lo, `97.5%` = hi,
                    `Change over the season (SD)` = mean(x) * season,
-                   `Season change, 95% interval` = sprintf("%.2f to %.2f", lo * season, hi * season),
+                   `Season change, 95% interval` = sprintf("%s to %s", f2(lo * season), f2(hi * season)),
                    `P(inside ROPE)` = mean(abs(x) < rope),
                    `Minimum detectable slope` = 2.8 * sd(x),
                    Conclusion = if (lo > 0 | hi < 0) "Change" else if (lo > -rope & hi < rope) "Practically no change" else "Inconclusive",
                    check.names = FALSE, row.names = NULL)
     }))
 }
-prec <- rbind(precision_rows(type_draws(mod_sim), "Similarity to the assigned species", q_m),
+prec <- rbind(precision_rows(type_draws(mod_sim), "Similarity to the assigned species", q_h),
               precision_rows(type_draws(mod_cons), "Consistency (mean pairwise similarity within day × type)", qc),
               precision_rows(dialect_draws(mod11$sim), "Similarity to the assigned dialect", fnt_l),
               precision_rows(dialect_draws(mod11$cons), "Consistency within day × dialect", bd_l))
-kable(prec, digits = 2, row.names = FALSE,
+# bounds that round to 0.00 but are not zero shown with 3 decimals (f2)
+prec_tab <- prec
+for (cl in c("Slope", "2.5%", "97.5%", "Change over the season (SD)")) prec_tab[[cl]] <- f2(prec_tab[[cl]])
+kable(prec_tab, digits = 2, row.names = FALSE,
       caption = "Slopes through time (SD per SD of date), the change they imply over the whole season, the posterior probability that the slope is negligible (|slope| < 0.1) and the approximate minimum detectable slope")
 ```
 

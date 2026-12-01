@@ -1292,14 +1292,14 @@ q_points <- read.csv("./data/quality_points.csv")
 q_curves <- read.csv("./data/quality_curves.csv")
 q_slopes <- read.csv("./data/quality_slopes.csv")
 
-q_spp <- c("Keel-billed Toucan" = "Ramphastos sulfuratus", "Collared Aracari" = "Pteroglossus torquatus",
-           "Three-wattled Bellbird" = "Procnias tricarunculatus")
+# imitations only: the own song is shown by dialect on the next slide
+q_spp <- c("Keel-billed Toucan" = "Ramphastos sulfuratus", "Collared Aracari" = "Pteroglossus torquatus")
 # strips: drawing and abbreviated scientific name of each species
 q_strip <- setNames(sprintf("<img src='%s' height='42'/><br><i>%s</i>", sapply(q_spp, sp_file),
                             sub("^(\\w)\\w* ", "\\1. ", q_spp)), names(q_spp))
 q_measure <- c(similarity = "Semejanza\nacústica", consistency = "Consistencia")
 # same colour as each species on the change-over-time slide
-q_cols <- setNames(viridis(4, end = 0.8)[c(3, 2, 1)], q_strip)
+q_cols <- setNames(viridis(4, end = 0.8)[c(3, 2)], q_strip)
 
 for (nm in c("q_points", "q_curves", "q_slopes")) {
     d <- get(nm)
@@ -1317,8 +1317,9 @@ ggplot(q_points, aes(date, value, colour = species, fill = species)) +
     geom_ribbon(data = q_curves, aes(ymin = low, ymax = high), alpha = 0.3, colour = NA) +
     geom_line(data = q_curves, linewidth = 1.8) +
     # asterisk just outside the right edge of the panel
-    geom_text(data = q_slopes, aes(x = max(q_points$date) + 12, y = Inf, label = "*"), inherit.aes = FALSE,
-              vjust = 1, hjust = 0, size = 14, fontface = "bold", colour = deck_cols[["texto"]]) +
+    # (no layer when no slope differs from zero)
+    (if (nrow(q_slopes)) geom_text(data = q_slopes, aes(x = max(q_points$date) + 12, y = Inf, label = "*"), inherit.aes = FALSE,
+              vjust = 1, hjust = 0, size = 14, fontface = "bold", colour = deck_cols[["texto"]])) +
     coord_cartesian(clip = "off") +
     facet_grid(measure ~ species, scales = "free_y", switch = "y") +
     scale_colour_manual(values = q_cols, guide = "none") +
@@ -1332,7 +1333,7 @@ ggplot(q_points, aes(date, value, colour = species, fill = species)) +
 ```
 
 ::: {.notes}
-**Unos 30 s (se suman a los tiempos de las diapositivas siguientes).** ¿Mejoraron las imitaciones? Durante el aprendizaje vocal, las copias suelen volverse más parecidas al modelo y más consistentes. Arriba: semejanza de cada vocalización con las vocalizaciones reales más parecidas de la especie asignada, en el espacio de embeddings genérico de BirdNET, que no depende de nuestros clasificadores. Abajo: consistencia, qué tan parecida es cada vocalización a las demás del mismo tipo cantadas ese día. Ambas están corregidas por la relación señal-ruido y el equipo de grabación, con el día de grabación como unidad de replicación. Las imitaciones del tucán y del aracari no se volvieron ni más parecidas ni más consistentes durante la temporada. El canto propio se volvió más parecido al de campana (asterisco: pendiente 0,37, IC 95 %: 0,001–0,74; el intervalo es amplio porque el equipo cambió con la temporada), más que los sonidos tipo tucán de las mismas grabaciones, así que no es un artefacto de grabación; parte se debe a un cambio entre los dos dialectos que canta. Pero no se volvió más consistente. El cambio en el tiempo está en su canto propio, no en qué tan bien imita.
+**Unos 30 s (se suman a los tiempos de las diapositivas siguientes).** ¿Mejoraron las imitaciones? Durante el aprendizaje vocal, las copias suelen volverse más parecidas al modelo y más consistentes. Arriba: semejanza de cada vocalización con las vocalizaciones reales más parecidas de la especie asignada, en el espacio de embeddings genérico de BirdNET, que no depende de nuestros clasificadores. Abajo: consistencia, qué tan parecida es cada vocalización a las demás del mismo tipo cantadas ese día. Ambas están corregidas por la relación señal-ruido y el equipo de grabación, con el día de grabación como unidad de replicación. No detectamos cambios en la semejanza ni en la consistencia de las imitaciones del tucán y del aracari durante la temporada, aunque los intervalos son amplios, así que no se pueden descartar cambios moderados. El canto propio no está aquí: el ave canta dos dialectos, así que lo vemos por dialecto en la siguiente diapositiva.
 :::
 
 ## ¿Qué dialecto canta? {.titulo-pequeno}

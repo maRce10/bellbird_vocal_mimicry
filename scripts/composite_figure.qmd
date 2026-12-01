@@ -193,7 +193,7 @@ install_and_load(c(
 ```
 
 
-# Composite figure: imitated vs. model spectrogram + species picture
+# Composite figure: imitated vs. model spectrogram, with species drawings
 ```{r}
 # spectrogram colours: a viridis option ("mako", same as the UMAP plots above,
 # "magma", "inferno", "plasma", "viridis", "cividis", "rocket", "turbo"),
@@ -224,24 +224,23 @@ spectro_defaults <- list(
 
 # CABBM, RSBBM and BBS are hand-edited excerpts with recorder noise above their
 # call band; lowpass them just above their real content
-wav_lowpass_hz <- list("CABBM.wav" = 8000, "RSBBM.wav" = 8000, "BBS.wav" = 7000)
+wav_lowpass_hz <- list("CABBM.wav" = 8000, "RSBBM.wav" = 8000, "BBS.wav" = 7000,
+                       "INVEST_0093_oropendola_imitation_example.wav" = 8000)
 
 
 
 
-# PhyloPic cutouts (grayscale + alpha PNGs)
-silhouettes <- c(
-  "Three-wattled Bellbird" = "./data/raw/figure_audios&pictures/Edwin Prince.png",
-  "Montezuma Oropendola"   = "./data/raw/figure_audios&pictures/Ferran Sayol.png",
-  "Collared Aracari"       = "./data/raw/figure_audios&pictures/Edwin Price2.png",
-  "Keel-billed Toucan"     = "./data/raw/figure_audios&pictures/Gabriela Palomo-Munoz.png"
+# species drawings (colour PNGs with transparent background, the same as on the slides);
+# the focal bellbird has its own drawing, used on every imitation panel
+drawings <- c(
+  "Focal bellbird"         = "./presentation/images/campana_focal_dibujo.png",
+  "Three-wattled Bellbird" = "./presentation/images/icono_procnias_tricarunculatus.png",
+  "Montezuma Oropendola"   = "./presentation/images/icono_psarocolius_montezuma.png",
+  "Collared Aracari"       = "./presentation/images/icono_pteroglossus_torquatus.png",
+  "Keel-billed Toucan"     = "./presentation/images/icono_ramphastos_sulfuratus.png"
 )
 
-# photos are centre-cropped to the rendered cell's width/height ratio, measured
-# for the 11 x 8.5 in ggsave below; re-measure if the figure size changes
-photo_aspect <- 1.73
-
-# panel letter inside the top-right corner, mirroring the cutout on the left
+# panel letter inside the top-right corner, mirroring the drawing on the left
 tag_theme <- function(colour) {
   theme(
     plot.tag = element_text(size = 16, face = "bold", colour = colour, hjust = 1, vjust = 1),
@@ -257,21 +256,7 @@ edge_safe_breaks <- function(limits) {
   b[b <= limits[2] - 0.04 * diff(limits)]
 }
 
-crop_to_aspect <- function(img, aspect) {
-  h <- dim(img)[1]
-  w <- dim(img)[2]
-  if (w / h > aspect) {
-    keep <- round(h * aspect)
-    off <- floor((w - keep) / 2)
-    img[, (off + 1):(off + keep), , drop = FALSE]
-  } else {
-    keep <- round(w / aspect)
-    off <- floor((h - keep) / 2)
-    img[(off + 1):(off + keep), , , drop = FALSE]
-  }
-}
-
-make_spectro_panel <- function(wav_path, start, dur, flim, silhouette, spec = NULL) {
+make_spectro_panel <- function(wav_path, start, dur, flim, drawing, spec = NULL) {
   spec <- modifyList(spectro_defaults, as.list(spec))
   if (is.null(spec$collevels)) stop("`collevels` missing from spectro settings; re-run the spectro_defaults chunk")
   if (is.null(spec$colors)) spec$colors <- make_spectro_colors(spectro_palette)
@@ -300,23 +285,26 @@ make_spectro_panel <- function(wav_path, start, dur, flim, silhouette, spec = NU
   # snap amplitudes onto the collevels steps, as spectro's filled contour does
   df$amp <- spec$collevels[pmax(findInterval(df$amp, spec$collevels), 1)]
 
-  # cutout redrawn in white from its alpha channel, sized in inches so it keeps
-  # its proportions whatever the panel's shape
-  alpha <- png::readPNG(silhouette)[, , 2]
-  sil <- array(c(rep(1, 3 * length(alpha)), alpha), dim = c(dim(alpha), 4))
-  sil_h <- 0.42
-  sil_w <- sil_h * ncol(alpha) / nrow(alpha)
+  # drawing sized in inches so it keeps its proportions whatever the panel's shape
+  drw <- png::readPNG(drawing)
+  # clear a 2-pixel border: some drawings carry a stray opaque line along an edge
+  drw[c(1:2, nrow(drw) - 0:1), , 4] <- 0
+  drw[, c(1:2, ncol(drw) - 0:1), 4] <- 0
+  drw_h <- 0.45
+  drw_w <- drw_h * ncol(drw) / nrow(drw)
 
   ggplot(df, aes(time, freq, fill = amp)) +
     geom_raster(interpolate = spec$interpolate) +
     scale_fill_gradientn(colors = spec$colors, limits = range(spec$collevels),
                          oob = scales::squish) +
     annotation_custom(grid::rasterGrob(
-      sil, x = unit(0.02, "npc"), y = unit(0.97, "npc"),
-      width = unit(sil_w, "in"), height = unit(sil_h, "in"),
+      drw, x = unit(0.02, "npc"), y = unit(0.97, "npc"),
+      width = unit(drw_w, "in"), height = unit(drw_h, "in"),
       just = c("left", "top"), interpolate = TRUE
     )) +
     scale_x_continuous(breaks = edge_safe_breaks) +
+    # frequency ticks kept away from the panel edges, so no label is cut or overlaps the next panel
+    scale_y_continuous(breaks = function(l) { b <- scales::breaks_pretty()(l); b[b > l[1] + 0.05 * diff(l) & b < l[2] - 0.05 * diff(l)] }) +
     coord_cartesian(xlim = c(0, dur), ylim = flim, expand = FALSE) +
     labs(x = "Time (s)", y = "Frequency (kHz)") +
     theme_classic(base_size = 9) +
@@ -326,19 +314,8 @@ make_spectro_panel <- function(wav_path, start, dur, flim, silhouette, spec = NU
 
 # quick single-panel check
 imitated <- list(wav = "./data/raw/figure_audios&pictures/CABBM.wav", tlim = c(0, 6.40))
-make_spectro_panel(imitated$wav, imitated$tlim[1], 3, c(0, 10),
-                   silhouettes[["Three-wattled Bellbird"]])
-
-make_picture_panel <- function(img_path) {
-  img <- crop_to_aspect(jpeg::readJPEG(img_path), photo_aspect)
-
-  ggplot() +
-    annotation_custom(grid::rasterGrob(img, width = unit(1, "npc"),
-                                       height = unit(1, "npc"), interpolate = TRUE)) +
-    coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
-    theme_void() +
-    tag_theme("grey15")
-}
+make_spectro_panel(imitated$wav, imitated$tlim[1], 3, c(1, 9),
+                   drawings[["Focal bellbird"]])
 
 # One entry per row. The imitated windows are in the excerpt files' own time;
 # model `start` is where that panel's window begins. `spectro` overrides
@@ -346,11 +323,11 @@ make_picture_panel <- function(img_path) {
 rows <- list(
   list(
     species = "Montezuma Oropendola",
-    imitated = list(wav = "./data/raw/figure_audios&pictures/OBBM.wav", tlim = c(1.6, 3.0)),
+    # focal clip classified as Psarocolius montezuma by BirdNET (from INVEST_0093.wav), as on the slides
+    imitated = list(wav = "./presentation/images/INVEST_0093_oropendola_imitation_example.wav", tlim = c(0, 3)),
     model = list(wav = "./data/raw/figure_audios&pictures/Psarocolius-montezuma-106662_.wav", start = 11.3),
     # noisiest pair (96 kHz, distant bird): longer FFT window, higher floor
-    spectro = list(wl = 1024, collevels = seq(-45, 0, 1)),
-    picture = "./data/raw/figure_audios&pictures/DSCN8088.JPG"
+    spectro = list(wl = 1024, collevels = seq(-45, 0, 1))
   ),
   list(
     species = "Collared Aracari",
@@ -358,8 +335,7 @@ rows <- list(
     model = list(
       wav = "./data/processed/example_spectrogram_annotations/models/Pteroglossus-torquatus-154157_.wav",
       start = 5.5
-    ),
-    picture = "./data/raw/figure_audios&pictures/celluloid-shot0003.jpg"
+    )
   ),
   list(
     species = "Keel-billed Toucan",
@@ -367,43 +343,40 @@ rows <- list(
     model = list(
       wav = "./data/processed/example_spectrogram_annotations/models/Ramphastos-sulfuratus-137713_.wav",
       start = 0
-    ),
-    picture = "./data/raw/figure_audios&pictures/DSCN7194.JPG"
+    )
   ),
   list(
     species = "Three-wattled Bellbird",
     # own song, not mimicry
     imitated = list(wav = "./data/raw/figure_audios&pictures/BBS.wav", tlim = c(0, 2.77)),
-    model = list(wav = "./data/raw/recordings/Procnias-tricarunculatus-30207.wav", start = 1.4),
-    picture = "./data/raw/figure_audios&pictures/DSCN7233.JPG"
+    model = list(wav = "./data/raw/recordings/Procnias-tricarunculatus-30207.wav", start = 1.4)
   )
 )
 
 # one shared axis for the whole figure: every panel shows `shared_dur` seconds
-# from its own start (a single length, not a range), over 0-10 kHz
+# from its own start (a single length, not a range), over 1-9 kHz
 shared_dur <- 3
-shared_flim <- c(0, 10)
+shared_flim <- c(1, 9)
 
-# per row: bellbird imitation, model species, photo
+# per row: focal bellbird vocalization and model species (no photos)
 panels <- list()
 for (r in rows) {
   panels <- c(panels, list(
     make_spectro_panel(r$imitated$wav, r$imitated$tlim[1], shared_dur, shared_flim,
-                       silhouettes[["Three-wattled Bellbird"]], r$spectro),
+                       drawings[["Focal bellbird"]], r$spectro),
     make_spectro_panel(r$model$wav, r$model$start, shared_dur, shared_flim,
-                       silhouettes[[r$species]], r$spectro),
-    make_picture_panel(r$picture)
+                       drawings[[r$species]], r$spectro)
   ))
 }
 
 # outer axes and a single pair of axis titles only; zero margins so panels touch
-composite_fig <- patchwork::wrap_plots(panels, ncol = 3) +
+composite_fig <- patchwork::wrap_plots(panels, ncol = 2) +
   patchwork::plot_layout(axis_titles = "collect", axes = "collect") +
   patchwork::plot_annotation(tag_levels = "A") &
   theme(plot.margin = margin(0, 0, 0, 0))
 composite_fig
 
-ggsave("./output/mimicry_composite_figure.png", composite_fig, width = 11, height = 8.5, dpi = 300)
+ggsave("./output/mimicry_composite_figure.png", composite_fig, width = 7.5, height = 8.5 * 0.7, dpi = 300)
 ```
 
 

@@ -8,30 +8,16 @@ library(brms)
 
 font_family <- "Source Sans Pro"
 theme_set(theme_classic(base_size = 15, base_family = font_family))
-cols <- c(Nicaragua = "#3B5A8C", Talamanca = "#3FA28A", `Other dialect` = "#D9B44A", Unassigned = "grey80")
+cols <- c(Nicaragua = "#3B5A8C", Talamanca = "#3FA28A")
 
 fd <- read.csv("data/processed/focal_dialects.csv")
 fd$date <- as.Date(fd$date)
-fd$group <- ifelse(fd$dialect %in% c("Monteverde", "Panama"), "Other dialect", fd$dialect)
-fd$group <- factor(fd$group, levels = names(cols))
 days <- seq(min(fd$date), max(fd$date), length.out = 80)
 jd <- as.numeric(format(days, "%j"))
 months <- as.Date(sprintf("2020-%02d-01", c(4, 6, 8, 10)))
 x_scale <- scale_x_date(breaks = months, labels = month.abb[c(4, 6, 8, 10)], limits = as.Date(c("2020-04-01", "2020-11-12")))
 
-# A: composition of each recording day
-comp <- as.data.frame(table(date = fd$date, group = fd$group))
-comp$date <- as.Date(as.character(comp$date))
-comp$prop <- comp$Freq / ave(comp$Freq, comp$date, FUN = sum)
-pa <- ggplot(comp[comp$Freq > 0, ], aes(date, prop, fill = group)) +
-    geom_col(width = 1.7) +
-    scale_fill_manual(values = cols, name = NULL, guide = guide_legend(nrow = 2)) +
-    scale_y_continuous(labels = scales::percent) +
-    x_scale +
-    labs(x = NULL, y = "Own-species vocalizations") +
-    theme(legend.position = "top", legend.text = element_text(size = 12))
-
-# B: proportion of Talamanca rather than Nicaragua vocalizations (Bernoulli model)
+# A: proportion of Talamanca rather than Nicaragua vocalizations (Bernoulli model)
 m10 <- readRDS("data/processed/cv_fits/focal_dialect_through_time.rds")
 nt <- fd[fd$dialect %in% c("Nicaragua", "Talamanca"), ]
 pts <- aggregate(cbind(tal = dialect == "Talamanca") ~ date, nt, function(x) c(p = mean(x), n = length(x)))
@@ -48,7 +34,7 @@ pb <- ggplot(pts, aes(date, p)) +
     labs(x = NULL, y = "Talamanca rather than\nNicaragua") +
     theme(legend.position = "top", legend.text = element_text(size = 12))
 
-# C: neighbour similarity to the reference vocalizations of the assigned dialect, at average long-window SNR, averaged over equipment
+# B: neighbour similarity to the reference vocalizations of the assigned dialect, at average long-window SNR, averaged over equipment
 m11 <- readRDS("data/processed/cv_fits/own_song_similarity_within_dialect_snrlong_equipment_through_time.rds")
 d11 <- m11$data
 grid <- expand.grid(julian_day = jd, dialect = c("Nicaragua", "Talamanca"), equipment = sort(unique(d11$equipment)),
@@ -72,10 +58,10 @@ pc <- ggplot(d11, aes(date, knn_d, colour = dialect, fill = dialect)) +
     labs(x = NULL, y = "Similarity to\nthe dialect") +
     theme(legend.position = "top", legend.text = element_text(size = 12))
 
-p <- cowplot::plot_grid(pa, pb, pc, nrow = 1, labels = c("A", "B", "C"), label_fontfamily = font_family,
-                        align = "h", axis = "b", rel_widths = c(1.15, 1, 1))
+p <- cowplot::plot_grid(pb, pc, nrow = 1, labels = c("A", "B"), label_fontfamily = font_family,
+                        align = "h", axis = "b")
 dir.create("output/manuscript", showWarnings = FALSE)
-ragg::agg_png("output/manuscript/figure_8.png", width = 15, height = 5, units = "in", res = 300)
+ragg::agg_png("output/manuscript/figure_8.png", width = 10, height = 5, units = "in", res = 300)
 print(p)
 invisible(dev.off())
 cat("output/manuscript/figure_8.png\n")

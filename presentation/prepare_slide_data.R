@@ -79,7 +79,8 @@ grid$date <- as.Date(grid$julian_day - 1, origin = "2020-01-01")
 names(grid)[names(grid) == "pred_common_name"] <- "species"
 write.csv(grid, file.path(out_data, "temporal_curves.csv"), row.names = FALSE)
 
-# ---- quality of the imitations and of the own song through time --------------------------
+# ---- quality of the imitations through time (toucan-like and aracari-like clips) -----------
+# the own song is analysed by dialect (see the dialect section below)
 # acoustic similarity (mean cosine similarity of the generic BirdNET embedding to the 5 most similar
 # reference clips of the species) and consistency (mean cosine similarity to each of the other clips
 # of the same type recorded the same day) of each assigned focal clip, and their population-level
@@ -106,8 +107,7 @@ for (m in names(qfits)) {
                              value = colMeans(ep), low = apply(ep, 2, quantile, 0.025), high = apply(ep, 2, quantile, 0.975))
   post <- as_draws_df(qfits[[m]])
   base <- post$b_scalejulian_day
-  sl <- cbind(base, base + post[["b_speciesCollaredAracari:scalejulian_day"]],
-              base + post[["b_speciesThreeMwattledBellbird:scalejulian_day"]])
+  sl <- cbind(base, base + post[["b_speciesCollaredAracari:scalejulian_day"]])
   qslopes[[m]] <- data.frame(measure = m, species = spp_levels, slope = colMeans(sl),
                              low = apply(sl, 2, quantile, 0.025), high = apply(sl, 2, quantile, 0.975))
 }
